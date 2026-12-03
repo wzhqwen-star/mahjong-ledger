@@ -461,12 +461,12 @@ function openRecordForm(day){
     <div class="field"><label>归属用户</label>
       <select id="r-player">${db.players.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
     </div>
-    <div class="field"><label>参与次数</label><input id="r-part" type="text" inputmode="numeric" value="0"></div>
-    <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value="0"></div>
+    <div class="field"><label>参与次数</label><input id="r-part" type="text" inputmode="numeric" value=""></div>
+    <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value=""></div>
     <div class="field"><label>总成绩</label>
       <div class="inline3">
         <button class="signbtn" id="r-sign">＋</button>
-        <input id="r-score" type="text" inputmode="numeric" value="0">
+        <input id="r-score" type="text" inputmode="numeric" value="">
       </div>
     </div>
     <div class="field"><label>备注（选填）</label><input id="r-note" placeholder="备注"></div>
