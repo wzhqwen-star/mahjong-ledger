@@ -134,7 +134,7 @@ function uid(){ return (crypto.randomUUID && crypto.randomUUID()) || ('id-'+Date
 /* ============ 计算（全整数，精确无浮点误差） ============ */
 function winMoney(score){ return score*2; }            // 用户赢钱 = 总成绩×2
 function tableFee(participation){ return participation*2; } // 台费 = 参与次数×2
-function profit(participation, win){ return participation+win; } // 我的收益 = 参与×1+大赢家×1
+function profit(score, participation){ return winMoney(score) - tableFee(participation); } // 净赢 = 赢钱 - 台费
 
 function fmt(n){ return String(n); } // 金额恒为整数，直接显示
 
@@ -227,7 +227,7 @@ function openPlayerDetail(id){
   const p = playerById(id); if(!p) return;
   const recs = db.records.filter(r=>r.playerId===id).sort((a,b)=>b.date.localeCompare(a.date));
   let sumP=0,sumW=0,sumS=0,sumWin=0,sumFee=0,sumProfit=0;
-  for(const r of recs){ sumP+=r.participation; sumW+=r.win; sumS+=r.score; sumWin+=winMoney(r.score); sumFee+=tableFee(r.participation); sumProfit+=profit(r.participation,r.win); }
+  for(const r of recs){ sumP+=r.participation; sumW+=r.win; sumS+=r.score; sumWin+=winMoney(r.score); sumFee+=tableFee(r.participation); sumProfit+=profit(r.score,r.participation); }
 
   let html = `<div class="card" style="text-align:center">
     <div style="display:flex;justify-content:center;margin-bottom:8px">${avatarHtml(p).replace('width:40px','width:80px').replace('height:40px','height:80px').replace('font-size:18px','font-size:36px')}</div>
@@ -241,6 +241,7 @@ function openPlayerDetail(id){
     <div class="row"><span class="muted">总成绩</span><span class="grow"></span><b class="${sumS<0?'neg':''}">${sumS}</b></div>
     <div class="row"><span class="muted">应缴台费</span><span class="grow"></span><b>${fmt(sumFee)}</b></div>
     <div class="row"><span class="muted">赢钱总数</span><span class="grow"></span><b class="${sumWin<0?'neg':''}">${fmt(sumWin)}</b></div>
+    <div class="row"><span class="muted">净赢（赢钱-台费）</span><span class="grow"></span><b class="${sumProfit<0?'neg':''}">${fmt(sumProfit)}</b></div>
   </div>`;
 
   html += `<div class="card"><h3>历史记录</h3>`;
@@ -253,7 +254,7 @@ function openPlayerDetail(id){
         <div style="display:flex;gap:14px;font-size:13px">
           <span>赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b></span>
           <span>台费 <b>${fmt(tableFee(r.participation))}</b></span>
-          <span>收益 <b>${fmt(profit(r.participation,r.win))}</b></span>
+          <span>净赢 <b class="${profit(r.score,r.participation)<0?'neg':''}">${fmt(profit(r.score,r.participation))}</b></span>
         </div>
       </div>`;
     }
@@ -356,14 +357,14 @@ function renderCalendar(){
   let totalProfit = 0;
   const groups = new Map();
   for(const r of dayRecs){
-    totalProfit += profit(r.participation, r.win);
+    totalProfit += profit(r.score, r.participation);
     if(!groups.has(r.playerId)) groups.set(r.playerId, []);
     groups.get(r.playerId).push(r);
   }
 
   html += `<div class="card"><h3>${state.selectedDate} 流水</h3>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <span class="muted">我的总收益</span><span class="bignum">${fmt(totalProfit)}</span>
+      <span class="muted">净赢（赢钱-台费）</span><span class="bignum">${fmt(totalProfit)}</span>
     </div>`;
 
   if(dayRecs.length===0){ html += `<div class="empty">当天暂无记录</div>`; }
@@ -402,10 +403,10 @@ function renderStats(){
   let totalProfit=0;
   const groups = new Map();
   for(const r of recs){
-    totalProfit += profit(r.participation, r.win);
+    totalProfit += profit(r.score, r.participation);
     if(!groups.has(r.playerId)) groups.set(r.playerId, {sumP:0,sumW:0,sumS:0,sumWin:0,sumFee:0,sumProfit:0});
     const g=groups.get(r.playerId);
-    g.sumP+=r.participation; g.sumW+=r.win; g.sumS+=r.score; g.sumWin+=winMoney(r.score); g.sumFee+=tableFee(r.participation); g.sumProfit+=profit(r.participation,r.win);
+    g.sumP+=r.participation; g.sumW+=r.win; g.sumS+=r.score; g.sumWin+=winMoney(r.score); g.sumFee+=tableFee(r.participation); g.sumProfit+=profit(r.score,r.participation);
   }
 
   let html = `<div class="card">
@@ -422,9 +423,9 @@ function renderStats(){
   </div>`;
 
   html += `<div class="card" style="text-align:center">
-    <div class="muted">我的总收益</div>
+    <div class="muted">净赢（赢钱-台费）</div>
     <div class="bignum">${fmt(totalProfit)}</div>
-    <div class="muted">参与次数总和×1 + 大赢家次数总和×1</div>
+    <div class="muted">赢钱 - 台费</div>
   </div>`;
 
   html += `<div class="card"><h3>个人明细</h3>`;
@@ -434,7 +435,7 @@ function renderStats(){
     for(const {pid,g} of arr){
       const p = playerById(pid); if(!p) continue;
       html += `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
-        <div style="display:flex;align-items:center;gap:8px;font-weight:700">${avatarHtml(p).replace('width:40px','width:32px').replace('height:40px','height:32px').replace('font-size:18px','font-size:15px')}${esc(p.name)}<span class="grow"></span><span class="muted" style="font-weight:400">赢钱 </span><b class="${g.sumWin<0?'neg':''}">${fmt(g.sumWin)}</b></div>
+        <div style="display:flex;align-items:center;gap:8px;font-weight:700">${avatarHtml(p).replace('width:40px','width:32px').replace('height:40px','height:32px').replace('font-size:18px','font-size:15px')}${esc(p.name)}<span class="grow"></span><span class="muted" style="font-weight:400">赢钱 </span><b class="${g.sumWin<0?'neg':''}">${fmt(g.sumWin)}</b><span class="muted" style="font-weight:400">净赢 </span><b class="${g.sumProfit<0?'neg':''}">${fmt(g.sumProfit)}</b></div>
         <div style="display:flex;gap:16px;font-size:13px;margin-top:6px;color:var(--text2)">
           <span>参与 <b style="color:var(--text)">${g.sumP}</b></span>
           <span>大赢家 <b style="color:var(--text)">${g.sumW}</b></span>
@@ -485,7 +486,7 @@ function openRecordForm(day){
     document.getElementById('r-preview').innerHTML = `
       <div class="pv"><span>用户赢钱数</span><b class="${winMoney(s)<0?'neg':''}">${fmt(winMoney(s))}</b></div>
       <div class="pv"><span>用户台费</span><b>${fmt(tableFee(p))}</b></div>
-      <div class="pv"><span>我的收益</span><b>${fmt(profit(p,w))}</b></div>`;
+      <div class="pv"><span>净赢（赢钱-台费）</span><b class="${profit(s,p)<0?'neg':''}">${fmt(profit(s,p))}</b></div>`;
   }
   updatePreview();
 }
@@ -510,19 +511,19 @@ function csvEscape(f){
   return f;
 }
 function buildCSV(recs){
-  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','我的收益','备注','台费已交'];
+  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','净赢(赢钱-台费)','备注','台费已交'];
   const lines = [header.map(csvEscape).join(',')];
   for(const r of recs){
     const p = playerById(r.playerId);
     lines.push([
       r.date, p?p.name:'', r.participation, r.win, r.score,
-      winMoney(r.score), tableFee(r.participation), profit(r.participation,r.win),
+      winMoney(r.score), tableFee(r.participation), profit(r.score,r.participation),
       r.note||'', r.isPaid?'是':'否'
     ].map(csvEscape).join(','));
   }
   if(recs.length){
     let sP=0,sW=0,sS=0,sWin=0,sFee=0,sProfit=0;
-    for(const r of recs){ sP+=r.participation; sW+=r.win; sS+=r.score; sWin+=winMoney(r.score); sFee+=tableFee(r.participation); sProfit+=profit(r.participation,r.win); }
+    for(const r of recs){ sP+=r.participation; sW+=r.win; sS+=r.score; sWin+=winMoney(r.score); sFee+=tableFee(r.participation); sProfit+=profit(r.score,r.participation); }
     lines.push(['合计','',sP,sW,sS,sWin,sFee,sProfit,'',''].map(csvEscape).join(','));
   }
   return '\ufeff' + lines.join('\r\n');
