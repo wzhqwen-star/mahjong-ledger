@@ -511,20 +511,20 @@ function csvEscape(f){
   return f;
 }
 function buildCSV(recs){
-  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','净赢(赢钱-台费)','备注','台费已交'];
+  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','净赢(赢钱-台费)','备注'];
   const lines = [header.map(csvEscape).join(',')];
   for(const r of recs){
     const p = playerById(r.playerId);
     lines.push([
       r.date, p?p.name:'', r.participation, r.win, r.score,
       winMoney(r.score), tableFee(r.participation), profit(r.score,r.participation),
-      r.note||'', r.isPaid?'是':'否'
+      r.note||''
     ].map(csvEscape).join(','));
   }
   if(recs.length){
     let sP=0,sW=0,sS=0,sWin=0,sFee=0,sProfit=0;
     for(const r of recs){ sP+=r.participation; sW+=r.win; sS+=r.score; sWin+=winMoney(r.score); sFee+=tableFee(r.participation); sProfit+=profit(r.score,r.participation); }
-    lines.push(['合计','',sP,sW,sS,sWin,sFee,sProfit,'',''].map(csvEscape).join(','));
+    lines.push(['合计','',sP,sW,sS,sWin,sFee,sProfit,''].map(csvEscape).join(','));
   }
   return '\ufeff' + lines.join('\r\n');
 }
