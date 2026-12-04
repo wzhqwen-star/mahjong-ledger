@@ -50,6 +50,8 @@ input,select{font-family:inherit;font-size:16px;}
 .avatar{width:40px;height:40px;border-radius:50%;background:rgba(217,173,64,.25);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--text);overflow:hidden;flex:0 0 auto;font-size:18px;}
 .avatar img{width:100%;height:100%;object-fit:cover;}
 .vip{display:inline-block;background:var(--gold);color:#1a1712;font-size:11px;font-weight:700;line-height:1;padding:3px 6px;border-radius:6px;margin-left:6px;vertical-align:middle;}
+.player-row{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.player-row.dragging{opacity:.6;touch-action:none;pointer-events:none;}
 
 /* 按钮 */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--gold);color:#1a1712;font-weight:700;border-radius:10px;padding:10px 14px;font-size:15px;width:100%;}
@@ -126,7 +128,14 @@ input,select{font-family:inherit;font-size:16px;}
 const KEY = 'mahjongLedger_v1';
 let db = load();
 function load(){
-  try{ const raw = localStorage.getItem(KEY); if(raw){ const d = JSON.parse(raw); if(d && Array.isArray(d.players) && Array.isArray(d.records)) return d; } }catch(e){}
+  try{ const raw = localStorage.getItem(KEY); if(raw){ const d = JSON.parse(raw); if(d && Array.isArray(d.players) && Array.isArray(d.records)){
+    if(d.players.length && d.players.some(p=>p.order==null)){
+      const sorted = d.players.slice().sort((a,b)=> b.createdAt.localeCompare(a.createdAt));
+      sorted.forEach((p,i)=>{ p.order = i; });
+      d.players = sorted;
+    }
+    return d;
+  } } }catch(e){}
   return { players:[], records:[] };
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -197,7 +206,7 @@ function renderTopbar(){
 /* ============ 用户 tab ============ */
 function filteredPlayers(){
   const kw = state.search.trim().toLowerCase();
-  let list = db.players.slice().sort((a,b)=> b.createdAt.localeCompare(a.createdAt));
+  let list = db.players.slice().sort((a,b)=> (a.order??0)-(b.order??0));
   if(kw){ list = list.filter(p=> p.name.toLowerCase().includes(kw) || (p.playerID||'').toLowerCase().includes(kw)); }
   return list;
 }
@@ -221,7 +230,7 @@ function renderPlayerList(){
   } else {
     html = `<div class="card" style="padding:4px 14px">`;
     for(const p of list){
-      html += `<div class="row" onclick="openPlayerDetail('${p.id}')">
+      html += `<div class="row player-row" data-id="${p.id}" onclick="openPlayerDetail('${p.id}')">
         ${avatarHtml(p)}
         <div class="grow"><div>${esc(p.name)}${p.type==='vip'?'<span class="vip">VIP</span>':''}</div>${p.playerID?`<div class="muted">${esc(p.playerID)}</div>`:''}</div>
         <button class="iconbtn" onclick="event.stopPropagation();delPlayer('${p.id}')" style="color:var(--negative)">🗑</button>
@@ -230,12 +239,101 @@ function renderPlayerList(){
     html += `</div>`;
   }
   box.innerHTML = html;
+  attachDragReorder();
 }
 
 function avatarHtml(p){
   if(p.avatar) return `<div class="avatar"><img src="${esc(p.avatar)}" alt=""></div>`;
   const ch = (p.name||'?').trim().charAt(0) || '?';
   return `<div class="avatar">${esc(ch)}</div>`;
+}
+
+/* ============ 长按拖动排序 ============ */
+let _lpTimer = null;
+let _drag = null;
+let _suppressClick = false;
+
+function renumber(){ db.players.forEach((p,i)=>{ p.order = i; }); }
+
+function attachDragReorder(){
+  if(state.search.trim()!=='') return;
+  const rows = Array.from(document.querySelectorAll('#playerList .player-row'));
+  rows.forEach(row=>{
+    row.addEventListener('touchstart', onRowTouchStart, {passive:true});
+    row.addEventListener('touchmove', onRowTouchMove, {passive:false});
+    row.addEventListener('touchend', onRowTouchEnd);
+    row.addEventListener('touchcancel', onRowTouchEnd);
+    row.addEventListener('mousedown', onRowMouseDown);
+  });
+}
+
+function dragReorder(x, y){
+  const row = _drag.row;
+  const el = document.elementFromPoint(x, y);
+  if(!el) return;
+  const target = el.closest('.player-row');
+  if(!target || target===row || target.parentElement!==row.parentElement) return;
+  const r = target.getBoundingClientRect();
+  if(y < r.top + r.height/2){
+    row.parentElement.insertBefore(row, target);
+  } else {
+    row.parentElement.insertBefore(row, target.nextSibling);
+  }
+}
+
+function onRowTouchStart(e){
+  if(_drag) return;
+  const t = e.touches[0];
+  _drag = { row:e.currentTarget, startX:t.clientX, startY:t.clientY, active:false, mouse:false };
+  _lpTimer = setTimeout(()=>{ if(_drag){ _drag.active = true; _drag.row.classList.add('dragging'); } }, 400);
+}
+function onRowTouchMove(e){
+  if(!_drag || _drag.mouse) return;
+  const t = e.touches[0];
+  if(!_drag.active){
+    if(Math.abs(t.clientX-_drag.startX)>10 || Math.abs(t.clientY-_drag.startY)>10){ clearTimeout(_lpTimer); _drag = null; }
+    return;
+  }
+  e.preventDefault();
+  dragReorder(t.clientX, t.clientY);
+}
+function onRowTouchEnd(){
+  if(!_drag || _drag.mouse) return;
+  if(_lpTimer){ clearTimeout(_lpTimer); _lpTimer = null; }
+  if(_drag.active){ _drag.row.classList.remove('dragging'); _suppressClick = true; commitOrder(); }
+  _drag = null;
+}
+
+function onRowMouseDown(e){
+  if(_drag) return;
+  _drag = { row:e.currentTarget, startX:e.clientX, startY:e.clientY, active:false, mouse:true };
+  _lpTimer = setTimeout(()=>{ if(_drag){ _drag.active = true; _drag.row.classList.add('dragging'); } }, 400);
+}
+function onDocMouseMove(e){
+  if(!_drag || !_drag.mouse) return;
+  if(!_drag.active){
+    if(Math.abs(e.clientX-_drag.startX)>5 || Math.abs(e.clientY-_drag.startY)>5){ clearTimeout(_lpTimer); _drag = null; }
+    return;
+  }
+  dragReorder(e.clientX, e.clientY);
+}
+function onDocMouseUp(){
+  if(!_drag || !_drag.mouse) return;
+  if(_lpTimer){ clearTimeout(_lpTimer); _lpTimer = null; }
+  if(_drag.active){ _drag.row.classList.remove('dragging'); _suppressClick = true; commitOrder(); }
+  _drag = null;
+}
+
+function commitOrder(){
+  const rows = Array.from(document.querySelectorAll('#playerList .player-row'));
+  const ids = rows.map(r=>r.dataset.id);
+  const map = new Map(db.players.map(p=>[p.id, p]));
+  const reordered = [];
+  for(const id of ids){ const p = map.get(id); if(p){ reordered.push(p); map.delete(id); } }
+  map.forEach(p=>reordered.push(p));
+  db.players = reordered;
+  renumber();
+  save();
 }
 
 /* ============ 用户详情 ============ */
@@ -336,7 +434,8 @@ function savePlayer(id){
   if(id){
     const p = playerById(id); p.name=name; p.playerID=pid||''; p.avatar=avatar; p.type=type;
   } else {
-    db.players.push({ id:uid(), name, playerID:pid||'', avatar:avatar||'', type, createdAt:new Date().toISOString() });
+    db.players.unshift({ id:uid(), name, playerID:pid||'', avatar:avatar||'', type, createdAt:new Date().toISOString() });
+    renumber();
   }
   _avatarData=null; save(); closeModal(); render();
 }
@@ -346,6 +445,7 @@ function delPlayer(id){
   if(!confirm(`删除「${p.name}」将同时删除其所有记账记录，确定？`)) return;
   db.players = db.players.filter(x=>x.id!==id);
   db.records = db.records.filter(r=>r.playerId!==id);
+  renumber();
   save(); render();
 }
 
@@ -597,7 +697,13 @@ document.querySelectorAll('.tab').forEach(t=>{
     document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
     t.classList.add('active');
     state.tab = t.dataset.tab;
-    render();
+document.addEventListener('mousemove', onDocMouseMove);
+document.addEventListener('mouseup', onDocMouseUp);
+document.addEventListener('click', (e)=>{
+  if(_suppressClick){ e.stopPropagation(); e.preventDefault(); _suppressClick = false; }
+}, true);
+
+render();
   });
 });
 
