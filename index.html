@@ -192,16 +192,31 @@ function renderTopbar(){
 }
 
 /* ============ 用户 tab ============ */
-function renderPlayers(){
+function filteredPlayers(){
   const kw = state.search.trim().toLowerCase();
   let list = db.players.slice().sort((a,b)=> b.createdAt.localeCompare(a.createdAt));
   if(kw){ list = list.filter(p=> p.name.toLowerCase().includes(kw) || (p.playerID||'').toLowerCase().includes(kw)); }
+  return list;
+}
 
+function renderPlayers(){
   let html = `<input id="search" placeholder="按昵称或 ID 搜索" value="${esc(state.search)}">`;
+  html += `<div id="playerList"></div>`;
+  $main.innerHTML = html;
+  const s = document.getElementById('search');
+  if(s){ s.addEventListener('input', e=>{ state.search=e.target.value; renderPlayerList(); }); }
+  renderPlayerList();
+}
+
+function renderPlayerList(){
+  const box = document.getElementById('playerList');
+  if(!box) return;
+  const list = filteredPlayers();
+  let html = '';
   if(list.length===0){
-    html += `<div class="empty">${db.players.length===0?'暂无用户，点右上角 ＋ 新增':'未找到匹配用户'}</div>`;
+    html = `<div class="empty">${db.players.length===0?'暂无用户，点右上角 ＋ 新增':'未找到匹配用户'}</div>`;
   } else {
-    html += `<div class="card" style="padding:4px 14px">`;
+    html = `<div class="card" style="padding:4px 14px">`;
     for(const p of list){
       html += `<div class="row" onclick="openPlayerDetail('${p.id}')">
         ${avatarHtml(p)}
@@ -211,9 +226,7 @@ function renderPlayers(){
     }
     html += `</div>`;
   }
-  $main.innerHTML = html;
-  const s = document.getElementById('search');
-  if(s){ s.addEventListener('input', e=>{ state.search=e.target.value; renderPlayers(); }); }
+  box.innerHTML = html;
 }
 
 function avatarHtml(p){
