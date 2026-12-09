@@ -145,7 +145,7 @@ function uid(){ return (crypto.randomUUID && crypto.randomUUID()) || ('id-'+Date
 function winMoney(score){ return score*2; }            // 用户赢钱 = 总成绩×2
 function isVip(playerId){ const p = playerById(playerId); return !!(p && p.type==='vip'); }
 function tableFee(r){ return isVip(r.playerId) ? (r.participation + r.win) : (r.participation * 2); } // 台费：普通=参与×2，VIP=参与+大赢家
-function profit(r){ return winMoney(r.score) - tableFee(r); } // 净赢 = 赢钱 - 台费
+function profit(r){ return winMoney(r.score) - tableFee(r) + (r.special||0); } // 净赢 = 赢钱 - 台费 + 特殊情况
 function myProfit(r){ return isVip(r.playerId) ? r.participation : (r.participation + r.win); } // 我的收益：普通=参与×1+大赢家×1，VIP=参与×1
 
 function fmt(n){ return String(n); } // 金额恒为整数，直接显示
@@ -369,9 +369,11 @@ function openPlayerDetail(id){
         <div style="display:flex;gap:14px;font-size:13px">
           <span>赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b></span>
           <span>台费 <b>${fmt(tableFee(r))}</b></span>
+          ${r.special?`<span>特殊 <b class="${r.special<0?'neg':''}">${r.special>0?'+':''}${fmt(r.special)}</b></span>`:''}
           <span>净赢 <b class="${profit(r)<0?'neg':''}">${fmt(profit(r))}</b></span>
           <span>我的收益 <b>${fmt(myProfit(r))}</b></span>
         </div>
+        ${r.specialNote?`<div class="muted" style="font-size:12px;margin-top:4px">特殊说明：${esc(r.specialNote)}</div>`:''}
       </div>`;
     }
   }
@@ -504,9 +506,12 @@ function renderCalendar(){
       html += `<div style="margin-bottom:8px">
         <div style="display:flex;align-items:center;gap:8px;font-weight:700">${avatarHtml(p).replace('width:40px','width:26px').replace('height:40px','height:26px').replace('font-size:18px','font-size:13px')}${esc(p.name)}</div>`;
       for(const r of recs){
-        html += `<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0 5px 34px;border-bottom:1px solid var(--line)">
-          <span>参与 ${r.participation} · 大赢家 ${r.win} · 成绩 <b class="${r.score<0?'neg':''}">${r.score}</b></span>
-          <span>赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b> · 台费 <b>${fmt(tableFee(r))}</b></span>
+        html += `<div style="padding:5px 0 5px 34px;border-bottom:1px solid var(--line)">
+          <div style="display:flex;justify-content:space-between;font-size:13px">
+            <span>参与 ${r.participation} · 大赢家 ${r.win} · 成绩 <b class="${r.score<0?'neg':''}">${r.score}</b></span>
+            <span>赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b> · 台费 <b>${fmt(tableFee(r))}</b>${r.special?` · 特殊 <b class="${r.special<0?'neg':''}">${r.special>0?'+':''}${fmt(r.special)}</b>`:''}</span>
+          </div>
+          ${r.specialNote?`<div class="muted" style="font-size:12px;margin-top:3px">特殊说明：${esc(r.specialNote)}</div>`:''}
         </div>`;
       }
       html += `</div>`;
@@ -536,9 +541,9 @@ function renderStats(){
   for(const r of recs){
     totalProfit += profit(r);
     totalMyProfit += myProfit(r);
-    if(!groups.has(r.playerId)) groups.set(r.playerId, {sumP:0,sumW:0,sumS:0,sumWin:0,sumFee:0,sumProfit:0,sumMyProfit:0});
+    if(!groups.has(r.playerId)) groups.set(r.playerId, {sumP:0,sumW:0,sumS:0,sumWin:0,sumFee:0,sumSp:0,sumProfit:0,sumMyProfit:0});
     const g=groups.get(r.playerId);
-    g.sumP+=r.participation; g.sumW+=r.win; g.sumS+=r.score; g.sumWin+=winMoney(r.score); g.sumFee+=tableFee(r); g.sumProfit+=profit(r); g.sumMyProfit+=myProfit(r);
+    g.sumP+=r.participation; g.sumW+=r.win; g.sumS+=r.score; g.sumWin+=winMoney(r.score); g.sumFee+=tableFee(r); g.sumSp+=r.special||0; g.sumProfit+=profit(r); g.sumMyProfit+=myProfit(r);
   }
 
   let html = `<div class="card">
@@ -577,6 +582,7 @@ function renderStats(){
           <span>大赢家 <b style="color:var(--text)">${g.sumW}</b></span>
           <span>成绩 <b style="color:var(--text)" class="${g.sumS<0?'neg':''}">${g.sumS}</b></span>
           <span>台费 <b style="color:var(--text)">${fmt(g.sumFee)}</b></span>
+          ${g.sumSp?`<span>特殊 <b style="color:var(--text)" class="${g.sumSp<0?'neg':''}">${g.sumSp>0?'+':''}${fmt(g.sumSp)}</b></span>`:''}
           <span>我的收益 <b style="color:var(--text)">${fmt(g.sumMyProfit)}</b></span>
         </div>
       </div>`;
@@ -616,7 +622,13 @@ function openRecordForm(day){
         <input id="r-score" type="text" inputmode="numeric" value="">
       </div>
     </div>
-    <div class="field"><label>备注（选填）</label><input id="r-note" placeholder="备注"></div>
+    <div class="field"><label>特殊情况（选填，＋加钱－减钱）</label>
+      <div class="inline3">
+        <button class="signbtn" id="r-sp-sign">＋</button>
+        <input id="r-special" type="text" inputmode="numeric" value="" placeholder="金额">
+      </div>
+    </div>
+    <div class="field"><label>特殊情况说明（选填）</label><input id="r-special-note" placeholder="为什么加减，例如：朋友请客、补钱、争议调整等"></div>
     <div class="preview" id="r-preview"></div>
     <div id="r-err" class="neg" style="margin-bottom:8px"></div>
     <button class="btn" onclick="saveRecord('${date}')">保存</button>`;
@@ -629,7 +641,9 @@ function openRecordForm(day){
   const search = document.getElementById('r-player-search');
   search.addEventListener('input', ()=>{ _recordPlayerId = null; renderPlayerPick(search.value); updatePreview(); });
   search.addEventListener('focus', ()=>renderPlayerPick(search.value));
-  document.getElementById('r-note').addEventListener('input', updatePreview);
+  const sp=document.getElementById('r-special');
+  digits(sp);
+  document.getElementById('r-sp-sign').addEventListener('click', ()=>{ document.getElementById('r-sp-sign').textContent = document.getElementById('r-sp-sign').textContent==='＋'?'－':'＋'; updatePreview(); });
   renderPlayerPick('');
   updatePreview();
 }
@@ -660,20 +674,23 @@ function pickPlayer(id){
 }
 
 function updatePreview(){
-  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score');
+  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score'), sp=document.getElementById('r-special');
   if(!part || !win || !score) return;
   const p=parseInt(part.value)||0, w=parseInt(win.value)||0;
   const neg = document.getElementById('r-sign').textContent==='－';
   const s=(parseInt(score.value)||0)*(neg?-1:1);
+  const spNeg = document.getElementById('r-sp-sign').textContent==='－';
+  const special = (parseInt(sp.value)||0)*(spNeg?-1:1);
   if(!_recordPlayerId){
     document.getElementById('r-preview').innerHTML = `<div class="muted" style="text-align:center;padding:8px 0">请先搜索并选择归属用户</div>`;
     return;
   }
-  const rec = { playerId: _recordPlayerId, participation:p, win:w, score:s };
+  const rec = { playerId: _recordPlayerId, participation:p, win:w, score:s, special };
   document.getElementById('r-preview').innerHTML = `
     <div class="pv"><span>用户赢钱数</span><b class="${winMoney(s)<0?'neg':''}">${fmt(winMoney(s))}</b></div>
     <div class="pv"><span>用户台费</span><b>${fmt(tableFee(rec))}</b></div>
-    <div class="pv"><span>净赢（赢钱-台费）</span><b class="${profit(rec)<0?'neg':''}">${fmt(profit(rec))}</b></div>
+    <div class="pv"><span>特殊情况</span><b class="${special<0?'neg':''}">${special>0?'+':''}${fmt(special)}</b></div>
+    <div class="pv"><span>净赢（赢钱-台费±特殊）</span><b class="${profit(rec)<0?'neg':''}">${fmt(profit(rec))}</b></div>
     <div class="pv"><span>我的收益</span><b>${fmt(myProfit(rec))}</b></div>`;
 }
 
@@ -684,10 +701,12 @@ function saveRecord(date){
   const win = parseInt(document.getElementById('r-win').value)||0;
   const neg = document.getElementById('r-sign').textContent==='－';
   const score = (parseInt(document.getElementById('r-score').value)||0)*(neg?-1:1);
-  const note = document.getElementById('r-note').value.trim();
+  const spNeg = document.getElementById('r-sp-sign').textContent==='－';
+  const special = (parseInt(document.getElementById('r-special').value)||0)*(spNeg?-1:1);
+  const specialNote = document.getElementById('r-special-note').value.trim();
   const err = document.getElementById('r-err');
   if(part<0 || win<0){ err.textContent='参与/大赢家次数不能为负'; return; }
-  db.records.push({ id:uid(), date, playerId, participation:part, win, score, note, isPaid:false });
+  db.records.push({ id:uid(), date, playerId, participation:part, win, score, special, specialNote, isPaid:false });
   save(); closeModal(); render();
 }
 
@@ -698,20 +717,19 @@ function csvEscape(f){
   return f;
 }
 function buildCSV(recs){
-  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','净赢(赢钱-台费)','我的收益','备注'];
+  const header = ['日期','用户昵称','参与次数','大赢家次数','总成绩','赢钱数','台费','特殊情况','净赢(赢钱-台费±特殊)','我的收益','特殊情况说明'];
   const lines = [header.map(csvEscape).join(',')];
   for(const r of recs){
     const p = playerById(r.playerId);
     lines.push([
       r.date, p?p.name:'', r.participation, r.win, r.score,
-      winMoney(r.score), tableFee(r), profit(r), myProfit(r),
-      r.note||''
+      winMoney(r.score), tableFee(r), r.special||0, profit(r), myProfit(r), r.specialNote||''
     ].map(csvEscape).join(','));
   }
   if(recs.length){
-    let sP=0,sW=0,sS=0,sWin=0,sFee=0,sProfit=0,sMyProfit=0;
-    for(const r of recs){ sP+=r.participation; sW+=r.win; sS+=r.score; sWin+=winMoney(r.score); sFee+=tableFee(r); sProfit+=profit(r); sMyProfit+=myProfit(r); }
-    lines.push(['合计','',sP,sW,sS,sWin,sFee,sProfit,sMyProfit,''].map(csvEscape).join(','));
+    let sP=0,sW=0,sS=0,sWin=0,sFee=0,sSp=0,sProfit=0,sMyProfit=0;
+    for(const r of recs){ sP+=r.participation; sW+=r.win; sS+=r.score; sWin+=winMoney(r.score); sFee+=tableFee(r); sSp+=r.special||0; sProfit+=profit(r); sMyProfit+=myProfit(r); }
+    lines.push(['合计','',sP,sW,sS,sWin,sFee,sSp,sProfit,sMyProfit,''].map(csvEscape).join(','));
   }
   return '\ufeff' + lines.join('\r\n');
 }
