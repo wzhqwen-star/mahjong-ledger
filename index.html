@@ -590,13 +590,23 @@ function renderStats(){
 function setPeriod(k){ state.period=k; renderStats(); }
 
 /* ============ 记账录入 ============ */
+let _recordPlayerId = null;
+
+function fuzzyMatch(q, p){
+  const kw = (q||'').trim().toLowerCase();
+  if(!kw) return true;
+  return (p.name||'').toLowerCase().includes(kw) || (p.playerID||'').toLowerCase().includes(kw);
+}
+
 function openRecordForm(day){
   const date = day || state.selectedDate;
   if(db.players.length===0){ alert('请先在「用户」页新增用户'); return; }
+  _recordPlayerId = null;
   $sheet.innerHTML = `
     <div class="sh-head"><span class="t">添加记录</span><button class="close" onclick="closeModal()">✕</button></div>
     <div class="field"><label>归属用户</label>
-      <select id="r-player">${db.players.map(p=>`<option value="${p.id}">${esc(p.name)}${p.type==='vip'?'（VIP）':''}</option>`).join('')}</select>
+      <input id="r-player-search" autocomplete="off" placeholder="输入昵称或 ID 搜索">
+      <div id="r-player-list" style="margin-top:6px;max-height:230px;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px 8px"></div>
     </div>
     <div class="field"><label>参与次数</label><input id="r-part" type="text" inputmode="numeric" value=""></div>
     <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value=""></div>
@@ -613,26 +623,63 @@ function openRecordForm(day){
 
   $modal.classList.add('show');
   const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score');
-  let neg=false;
-  document.getElementById('r-sign').addEventListener('click', ()=>{ neg=!neg; document.getElementById('r-sign').textContent = neg?'－':'＋'; updatePreview(); });
+  document.getElementById('r-sign').addEventListener('click', ()=>{ document.getElementById('r-sign').textContent = document.getElementById('r-sign').textContent==='＋'?'－':'＋'; updatePreview(); });
   function digits(el){ el.addEventListener('input', ()=>{ el.value = el.value.replace(/\D/g,''); updatePreview(); }); }
   digits(part); digits(win); digits(score);
-  document.getElementById('r-player').addEventListener('change', updatePreview);
+  const search = document.getElementById('r-player-search');
+  search.addEventListener('input', ()=>{ _recordPlayerId = null; renderPlayerPick(search.value); updatePreview(); });
+  search.addEventListener('focus', ()=>renderPlayerPick(search.value));
   document.getElementById('r-note').addEventListener('input', updatePreview);
-  function updatePreview(){
-    const p=parseInt(part.value)||0, w=parseInt(win.value)||0, s=(parseInt(score.value)||0)*(neg?-1:1);
-    const rec = { playerId: document.getElementById('r-player').value, participation:p, win:w, score:s };
-    document.getElementById('r-preview').innerHTML = `
-      <div class="pv"><span>用户赢钱数</span><b class="${winMoney(s)<0?'neg':''}">${fmt(winMoney(s))}</b></div>
-      <div class="pv"><span>用户台费</span><b>${fmt(tableFee(rec))}</b></div>
-      <div class="pv"><span>净赢（赢钱-台费）</span><b class="${profit(rec)<0?'neg':''}">${fmt(profit(rec))}</b></div>
-      <div class="pv"><span>我的收益</span><b>${fmt(myProfit(rec))}</b></div>`;
-  }
+  renderPlayerPick('');
   updatePreview();
 }
 
+function renderPlayerPick(kw){
+  const box = document.getElementById('r-player-list');
+  if(!box) return;
+  const list = db.players.filter(p=>fuzzyMatch(kw,p));
+  if(list.length===0){ box.innerHTML = `<div class="empty" style="padding:14px 0">未找到匹配用户</div>`; return; }
+  let html = '';
+  for(const p of list){
+    html += `<div class="row" style="cursor:pointer" onclick="pickPlayer('${p.id}')">
+      ${avatarHtml(p).replace('width:40px','width:30px').replace('height:40px','height:30px').replace('font-size:18px','font-size:14px')}
+      <div class="grow"><div>${esc(p.name)}${p.type==='vip'?'<span class="vip">VIP</span>':''}</div>${p.playerID?`<div class="muted">${esc(p.playerID)}</div>`:''}</div>
+    </div>`;
+  }
+  box.innerHTML = html;
+}
+
+function pickPlayer(id){
+  const p = playerById(id); if(!p) return;
+  _recordPlayerId = id;
+  const search = document.getElementById('r-player-search');
+  if(search) search.value = p.name;
+  const box = document.getElementById('r-player-list');
+  if(box) box.innerHTML = '';
+  updatePreview();
+}
+
+function updatePreview(){
+  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score');
+  if(!part || !win || !score) return;
+  const p=parseInt(part.value)||0, w=parseInt(win.value)||0;
+  const neg = document.getElementById('r-sign').textContent==='－';
+  const s=(parseInt(score.value)||0)*(neg?-1:1);
+  if(!_recordPlayerId){
+    document.getElementById('r-preview').innerHTML = `<div class="muted" style="text-align:center;padding:8px 0">请先搜索并选择归属用户</div>`;
+    return;
+  }
+  const rec = { playerId: _recordPlayerId, participation:p, win:w, score:s };
+  document.getElementById('r-preview').innerHTML = `
+    <div class="pv"><span>用户赢钱数</span><b class="${winMoney(s)<0?'neg':''}">${fmt(winMoney(s))}</b></div>
+    <div class="pv"><span>用户台费</span><b>${fmt(tableFee(rec))}</b></div>
+    <div class="pv"><span>净赢（赢钱-台费）</span><b class="${profit(rec)<0?'neg':''}">${fmt(profit(rec))}</b></div>
+    <div class="pv"><span>我的收益</span><b>${fmt(myProfit(rec))}</b></div>`;
+}
+
 function saveRecord(date){
-  const playerId = document.getElementById('r-player').value;
+  if(!_recordPlayerId){ document.getElementById('r-err').textContent='请先选择归属用户'; return; }
+  const playerId = _recordPlayerId;
   const part = parseInt(document.getElementById('r-part').value)||0;
   const win = parseInt(document.getElementById('r-win').value)||0;
   const neg = document.getElementById('r-sign').textContent==='－';
