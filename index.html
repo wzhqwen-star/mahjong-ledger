@@ -509,10 +509,10 @@ function renderCalendar(){
       html += `<div style="margin-bottom:8px">
         <div style="display:flex;align-items:center;gap:8px;font-weight:700">${avatarHtml(p).replace('width:40px','width:26px').replace('height:40px','height:26px').replace('font-size:18px','font-size:13px')}${esc(p.name)}</div>`;
       for(const r of recs){
-        html += `<div style="padding:5px 0 5px 34px;border-bottom:1px solid var(--line)">
-          <div style="display:flex;justify-content:space-between;font-size:13px">
+        html += `<div style="padding:5px 0 5px 34px;border-bottom:1px solid var(--line);cursor:pointer" onclick="editRecord('${r.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
             <span>参与 ${r.participation} · 大赢家 ${r.win} · 成绩 <b class="${r.score<0?'neg':''}">${r.score}</b></span>
-            <span>赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b> · 台费 <b>${fmt(tableFee(r))}</b>${r.special?` · 特殊 <b class="${r.special<0?'neg':''}">${r.special>0?'+':''}${fmt(r.special)}</b>`:''}</span>
+            <span style="display:flex;align-items:center;gap:6px">赢钱 <b class="${winMoney(r.score)<0?'neg':''}">${fmt(winMoney(r.score))}</b> · 台费 <b>${fmt(tableFee(r))}</b>${r.special?` · 特殊 <b class="${r.special<0?'neg':''}">${r.special>0?'+':''}${fmt(r.special)}</b>`:''}<button class="iconbtn" onclick="event.stopPropagation();delRecord('${r.id}')" style="color:var(--negative);width:22px;height:22px;font-size:12px">✕</button></span>
           </div>
           ${r.specialNote?`<div class="muted" style="font-size:12px;margin-top:3px">特殊说明：${esc(r.specialNote)}</div>`:''}
         </div>`;
@@ -600,6 +600,7 @@ function setPeriod(k){ state.period=k; renderStats(); }
 
 /* ============ 记账录入 ============ */
 let _recordPlayerId = null;
+let _editRecordId = null;
 
 function fuzzyMatch(q, p){
   const kw = (q||'').trim().toLowerCase();
@@ -607,41 +608,52 @@ function fuzzyMatch(q, p){
   return (p.name||'').toLowerCase().includes(kw) || (p.playerID||'').toLowerCase().includes(kw);
 }
 
-function openRecordForm(day){
-  const date = day || state.selectedDate;
-  if(db.players.length===0){ alert('请先在「用户」页新增用户'); return; }
-  _recordPlayerId = null;
+function openRecordForm(day, record){
+  const date = record ? record.date : (day || state.selectedDate);
+  if(!record && db.players.length===0){ alert('请先在「用户」页新增用户'); return; }
+  _recordPlayerId = record ? record.playerId : null;
+  _editRecordId = record ? record.id : null;
+
+  const pName = record ? (playerById(record.playerId)?.name || '') : '';
+  const rPart = record ? record.participation : '';
+  const rWin = record ? record.win : '';
+  const scorePos = record ? (record.score>0 ? record.score : '') : '';
+  const scoreNeg = record ? (record.score<0 ? -record.score : '') : '';
+  const spSign = record ? (record.special<0 ? '－' : '＋') : '＋';
+  const spVal = record ? (record.special ? Math.abs(record.special) : '') : '';
+  const spNote = record ? (record.specialNote || '') : '';
+
   $sheet.innerHTML = `
-    <div class="sh-head"><span class="t">添加记录</span><button class="close" onclick="closeModal()">✕</button></div>
+    <div class="sh-head"><span class="t">${record?'编辑记录':'添加记录'}</span><button class="close" onclick="closeModal()">✕</button></div>
     <div class="field"><label>归属用户</label>
-      <input id="r-player-search" autocomplete="off" placeholder="输入昵称或 ID 搜索">
+      <input id="r-player-search" autocomplete="off" placeholder="输入昵称或 ID 搜索" value="${esc(pName)}">
       <div id="r-player-list" style="margin-top:6px;max-height:230px;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px 8px"></div>
     </div>
-    <div class="field"><label>参与次数</label><input id="r-part" type="text" inputmode="numeric" value=""></div>
-    <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value=""></div>
+    <div class="field"><label>参与次数</label><input id="r-part" type="text" inputmode="numeric" value="${rPart}"></div>
+    <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value="${rWin}"></div>
     <div class="field"><label>总成绩</label>
       <div class="inline3">
         <span class="signlabel pos">＋</span>
-        <input id="r-score-pos" type="text" inputmode="numeric" value="" placeholder="加分">
+        <input id="r-score-pos" type="text" inputmode="numeric" value="${scorePos}" placeholder="加分">
         <span class="signlabel neg">－</span>
-        <input id="r-score-neg" type="text" inputmode="numeric" value="" placeholder="减分">
+        <input id="r-score-neg" type="text" inputmode="numeric" value="${scoreNeg}" placeholder="减分">
       </div>
     </div>
     <div class="field"><label>特殊情况（选填，＋加钱－减钱）</label>
       <div class="inline3">
-        <button class="signbtn" id="r-sp-sign">＋</button>
-        <input id="r-special" type="text" inputmode="numeric" value="" placeholder="金额">
+        <button class="signbtn" id="r-sp-sign">${spSign}</button>
+        <input id="r-special" type="text" inputmode="numeric" value="${spVal}" placeholder="金额">
       </div>
     </div>
-    <div class="field"><label>特殊情况说明（选填）</label><input id="r-special-note" placeholder=""></div>
+    <div class="field"><label>特殊情况说明（选填）</label><input id="r-special-note" placeholder="" value="${esc(spNote)}"></div>
     <div class="preview" id="r-preview"></div>
     <div id="r-err" class="neg" style="margin-bottom:8px"></div>
     <button class="btn" onclick="saveRecord('${date}')">保存</button>`;
 
   $modal.classList.add('show');
-  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), scorePos=document.getElementById('r-score-pos'), scoreNeg=document.getElementById('r-score-neg');
+  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), scorePosEl=document.getElementById('r-score-pos'), scoreNegEl=document.getElementById('r-score-neg');
   function digits(el){ el.addEventListener('input', ()=>{ el.value = el.value.replace(/\D/g,''); updatePreview(); }); }
-  digits(part); digits(win); digits(scorePos); digits(scoreNeg);
+  digits(part); digits(win); digits(scorePosEl); digits(scoreNegEl);
   const search = document.getElementById('r-player-search');
   search.addEventListener('input', ()=>{ _recordPlayerId = null; renderPlayerPick(search.value); updatePreview(); });
   search.addEventListener('focus', ()=>renderPlayerPick(search.value));
@@ -708,8 +720,29 @@ function saveRecord(date){
   const specialNote = document.getElementById('r-special-note').value.trim();
   const err = document.getElementById('r-err');
   if(part<0 || win<0){ err.textContent='参与/大赢家次数不能为负'; return; }
-  db.records.push({ id:uid(), date, playerId, participation:part, win, score, special, specialNote, isPaid:false });
+  if(_editRecordId){
+    const r = db.records.find(x=>x.id===_editRecordId);
+    if(!r){ err.textContent='记录不存在'; return; }
+    r.playerId = playerId; r.participation = part; r.win = win; r.score = score; r.special = special; r.specialNote = specialNote;
+  } else {
+    db.records.push({ id:uid(), date, playerId, participation:part, win, score, special, specialNote, isPaid:false });
+  }
   save(); closeModal(); render();
+}
+
+function editRecord(id){
+  const r = db.records.find(x=>x.id===id);
+  if(!r) return;
+  openRecordForm(null, r);
+}
+
+function delRecord(id){
+  const r = db.records.find(x=>x.id===id);
+  if(!r) return;
+  const p = playerById(r.playerId);
+  if(!confirm(`删除「${p?p.name:''}」${r.date} 的这条记录？`)) return;
+  db.records = db.records.filter(x=>x.id!==id);
+  save(); render();
 }
 
 /* ============ CSV 导出 ============ */
