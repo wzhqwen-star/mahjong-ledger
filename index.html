@@ -89,6 +89,9 @@ input,select{font-family:inherit;font-size:16px;}
 .inline3{display:flex;gap:8px;align-items:center;}
 .inline3 input{flex:1;width:0;text-align:center;}
 .signbtn{width:44px;height:44px;border-radius:10px;background:rgba(217,173,64,.25);color:var(--gold);font-size:22px;font-weight:700;flex:0 0 auto;}
+.signlabel{width:20px;font-weight:700;font-size:18px;text-align:center;flex:0 0 auto;}
+.signlabel.pos{color:var(--positive);}
+.signlabel.neg{color:var(--negative);}
 
 /* 弹窗 */
 #modal{position:fixed;inset:0;z-index:50;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55);}
@@ -618,8 +621,10 @@ function openRecordForm(day){
     <div class="field"><label>大赢家次数</label><input id="r-win" type="text" inputmode="numeric" value=""></div>
     <div class="field"><label>总成绩</label>
       <div class="inline3">
-        <button class="signbtn" id="r-sign">＋</button>
-        <input id="r-score" type="text" inputmode="numeric" value="">
+        <span class="signlabel pos">＋</span>
+        <input id="r-score-pos" type="text" inputmode="numeric" value="" placeholder="加分">
+        <span class="signlabel neg">－</span>
+        <input id="r-score-neg" type="text" inputmode="numeric" value="" placeholder="减分">
       </div>
     </div>
     <div class="field"><label>特殊情况（选填，＋加钱－减钱）</label>
@@ -634,10 +639,9 @@ function openRecordForm(day){
     <button class="btn" onclick="saveRecord('${date}')">保存</button>`;
 
   $modal.classList.add('show');
-  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score');
-  document.getElementById('r-sign').addEventListener('click', ()=>{ document.getElementById('r-sign').textContent = document.getElementById('r-sign').textContent==='＋'?'－':'＋'; updatePreview(); });
+  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), scorePos=document.getElementById('r-score-pos'), scoreNeg=document.getElementById('r-score-neg');
   function digits(el){ el.addEventListener('input', ()=>{ el.value = el.value.replace(/\D/g,''); updatePreview(); }); }
-  digits(part); digits(win); digits(score);
+  digits(part); digits(win); digits(scorePos); digits(scoreNeg);
   const search = document.getElementById('r-player-search');
   search.addEventListener('input', ()=>{ _recordPlayerId = null; renderPlayerPick(search.value); updatePreview(); });
   search.addEventListener('focus', ()=>renderPlayerPick(search.value));
@@ -674,11 +678,10 @@ function pickPlayer(id){
 }
 
 function updatePreview(){
-  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), score=document.getElementById('r-score'), sp=document.getElementById('r-special');
-  if(!part || !win || !score) return;
+  const part=document.getElementById('r-part'), win=document.getElementById('r-win'), scorePos=document.getElementById('r-score-pos'), scoreNeg=document.getElementById('r-score-neg'), sp=document.getElementById('r-special');
+  if(!part || !win || !scorePos || !scoreNeg) return;
   const p=parseInt(part.value)||0, w=parseInt(win.value)||0;
-  const neg = document.getElementById('r-sign').textContent==='－';
-  const s=(parseInt(score.value)||0)*(neg?-1:1);
+  const s=(parseInt(scorePos.value)||0)-(parseInt(scoreNeg.value)||0);
   const spNeg = document.getElementById('r-sp-sign').textContent==='－';
   const special = (parseInt(sp.value)||0)*(spNeg?-1:1);
   if(!_recordPlayerId){
@@ -699,8 +702,7 @@ function saveRecord(date){
   const playerId = _recordPlayerId;
   const part = parseInt(document.getElementById('r-part').value)||0;
   const win = parseInt(document.getElementById('r-win').value)||0;
-  const neg = document.getElementById('r-sign').textContent==='－';
-  const score = (parseInt(document.getElementById('r-score').value)||0)*(neg?-1:1);
+  const score = (parseInt(document.getElementById('r-score-pos').value)||0)-(parseInt(document.getElementById('r-score-neg').value)||0);
   const spNeg = document.getElementById('r-sp-sign').textContent==='－';
   const special = (parseInt(document.getElementById('r-special').value)||0)*(spNeg?-1:1);
   const specialNote = document.getElementById('r-special-note').value.trim();
